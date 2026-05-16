@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>保身の聖域！珍獣動物園ゲーム</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #2c3e50;
+            font-family: 'Helvetica Neue', Arial, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            color: #fff;
+            overflow: hidden;
+        }
+        h1 {
+            font-size: 20px;
+            margin: 10px 0 5px 0;
+            text-align: center;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.5);
+        }
+        .subtitle {
+            font-size: 12px;
+            color: #bdc3c7;
+            margin-bottom: 10px;
+        }
+        #gameContainer {
+            position: relative;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+            border-radius: 10px;
+            overflow: hidden;
+        }
+        canvas {
+            background-color: #34495e;
+            display: block;
+        }
+        #uiLayer {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            right: 10px;
+            display: flex;
+            justify-content: space-between;
+            pointer-events: none;
+            font-weight: bold;
+            font-size: 14px;
+        }
+        .hud-box {
+            background: rgba(0, 0, 0, 0.6);
+            padding: 5px 10px;
+            border-radius: 5px;
+        }
+        #startScreen, #gameOverScreen {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(44, 62, 80, 0.9);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            padding: 20px;
+            box-sizing: border-box;
+        }
+        .btn {
+            background-color: #2ecc71;
+            color: white;
+            border: none;
+            padding: 12px 30px;
+            font-size: 18px;
+            font-weight: bold;
+            border-radius: 25px;
+            cursor: pointer;
+            margin-top: 20px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.2);
+            transition: transform 0.1s;
+        }
+        .btn:active {
+            transform: scale(0.95);
+        }
+        .hidden { display: none !important; }
+        .instructions {
+            font-size: 13px;
+            line-height: 1.6;
+            color: #ecf0f1;
+            background: rgba(0,0,0,0.3);
+            padding: 15px;
+            border-radius: 8px;
+            margin-top: 15px;
+            text-align: left;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>???保身の聖域??? 珍獣動物園</h1>
+    <div class="subtitle">〜降ってくる責任を珍獣になすりつけろ！〜</div>
+
+    <div id="gameContainer">
+        <canvas id="gameCanvas" width="380" height="550"></canvas>
+        
+        <!-- HUD -->
+        <div id="uiLayer">
+            <div class="hud-box">スコア: <span id="scoreVal">0</span></div>
+            <div class="hud-box" style="color: #ff7675;">ストレス: <span id="stressVal">0</span>%</div>
+        </div>
+
+        <!-- スタート画面 -->
+        <div id="startScreen">
+            <h2>サファリパークへようこそ</h2>
+            <p>あなたは園内の唯一の「まともな人間」です。</p>
+            <div class="instructions">
+                <strong>【ルール】</strong><br>
+                ・?? <strong>赤い罠（トラブル・残業）</strong>：避けて画面下の珍獣たちにぶつけろ！（責任転嫁で＋100点）<br>
+                ・?? <strong>金の手柄（ボーナス・定時）</strong>：自分でキャッチせよ！（＋300点）<br>
+                ※トラブルが自分に当たるとストレスが溜まり、100%でゲームオーバー！
+            </div>
+            <button class="btn" onclick="startGame()">観客席から参戦する</button>
+        </div>
+
+        <!-- ゲームオーバー画面 -->
+        <div id="gameOverScreen" class="hidden">
+            <h2 style="color: #ff7675;">GAME OVER</h2>
+            <p id="gameOverMsg">あなたはすべての責任を押し付けられました…</p>
+            <h3 style="margin: 5px 0;">最終スコア: <span id="finalScore">0</span></h3>
+            <button class="btn" style="background-color: #e74c3c;" onclick="startGame()">もう一度観察する</button>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        
+        // UI Elements
+        const scoreVal = document.getElementById('scoreVal');
+        const stressVal = document.getElementById('stressVal');
+        const startScreen = document.getElementById('startScreen');
+        const gameOverScreen = document.getElementById('gameOverScreen');
+        const finalScore = document.getElementById('finalScore');
+        const gameOverMsg = document.getElementById('gameOverMsg');
+
+        // Game State
+        let gameActive = false;
+        let score = 0;
+        let stress = 0;
+        let playerX = canvas.width / 2;
+        let items = [];
+        let effects = [];
+        let spawnTimer = 0;
+        let gameSpeed = 1;
+
+        // Player config
+        const playerY = 420;
+        const playerRadius = 20;
+
+        // 珍獣たちの定義（画面最下部に生息）
+        const chinjuList = [
+            { x: 60, name: "ホシンノドン", color: "#e67e22", label: "??ホシン" },
+            { x: 190, name: "イイワケザル", color: "#9b59b6", label: "??イイワケ" },
+            { x: 320, name: "タセキグマ", color: "#1abc9c", label: "??タセキ" }
+        ];
+        const chinjuY = 500;
+        const chinjuWidth = 100;
+        const chinjuHeight = 40;
+
+        // 入力検知（マウス・タッチ）
+        canvas.addEventListener('mousemove', (e) => {
+            if (!gameActive) return;
+            const rect = canvas.getBoundingClientRect();
+            playerX = e.clientX - rect.left;
+            clampPlayer();
+        });
+
+        canvas.addEventListener('touchmove', (e) => {
+            if (!gameActive) return;
+            const rect = canvas.getBoundingClientRect();
+            playerX = e.touches[0].clientX - rect.left;
+            clampPlayer();
+            e.preventDefault();
+        }, { passive: false });
+
+        function clampPlayer() {
+            if (playerX < playerRadius) playerX = playerRadius;
+            if (playerX > canvas.width - playerRadius) playerX = canvas.width - playerRadius;
+        }
+
+        // ゲーム開始
+        function startGame() {
+            score = 0;
+            stress = 0;
+            items = [];
+            effects = [];
+            gameSpeed = 1;
+            spawnTimer = 0;
+            playerX = canvas.width / 2;
+            
+            scoreVal.innerText = score;
+            stressVal.innerText = stress;
+            
+            startScreen.classList.add('hidden');
+            gameOverScreen.classList.add('hidden');
+            gameActive = true;
+            
+            requestAnimationFrame(gameLoop);
+        }
+
+        // アイテム生成
+        function spawnItem() {
+            const types = [
+                { text: "??炎上案件", type: "bad", color: "#e74c3c" },
+                { text: "??責任の塊", type: "bad", color: "#ff6b6b" },
+                { text: "??休日出勤", type: "bad", color: "#ff7675" },
+                { text: "??ミス隠蔽", type: "bad", color: "#d63031" },
+                { text: "??臨時手柄", type: "good", color: "#f1c40f" },
+                { text: "??定時退社", type: "good", color: "#f39c12" }
+            ];
+            
+            // 進行度に応じて手柄の確率を下げる
+            const isGood = Math.random() < 0.25; 
+            const pool = types.filter(t => isGood ? t.type === "good" : t.type === "bad");
+            const proto = pool[Math.floor(Math.random() * pool.length)];
+
+            items.push({
+                x: Math.random() * (canvas.width - 60) + 30,
+                y: -20,
+                speed: (Math.random() * 2 + 2) * gameSpeed,
+                text: proto.text,
+                type: proto.type,
+                color: proto.color,
+                w: 80,
+                h: 25
+            });
+        }
+
+        // ポップアップエフェクト
+        function addEffect(x, y, text, color) {
+            effects.push({ x, y, text, color, alpha: 1, ySpeed: -1 });
+        }
+
+        // メ員ループ
+        function gameLoop() {
+            if (!gameActive) return;
+
+            // 難易度上昇
+            gameSpeed += 0.0002;
+
+            // 描画クリア
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // 背景の境界線（安全エリアと珍獣エリアの境）
+            ctx.strokeStyle = "rgba(255,255,255,0.1)";
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(0, 470);
+            ctx.lineTo(canvas.width, 470);
+            ctx.stroke();
+
+            // 1. 珍獣たちの描画
+            chinjuList.forEach(c => {
+                ctx.fillStyle = c.color;
+                ctx.beginPath();
+                ctx.roundRect(c.x - chinjuWidth/2, chinjuY, chinjuWidth, chinjuHeight, 8);
+                ctx.fill();
+                
+                ctx.fillStyle = "#fff";
+                ctx.font = "bold 12px Arial";
+                ctx.textAlign = "center";
+                ctx.fillText(c.label, c.x, chinjuY + 24);
+            });
+
+            // 2. プレイヤー（観客）の描画
+            ctx.fillStyle = "#3498db";
+            ctx.beginPath();
+            ctx.arc(playerX, playerY, playerRadius, 0, Math.PI * 2);
+            ctx.fill();
+            // プレイヤーの文字
+            ctx.fillStyle = "#fff";
+            ctx.font = "bold 11px Arial";
+            ctx.textAlign = "center";
+            ctx.fillText("?あなた", playerX, playerY + 4);
+
+            // 3. アイテムの更新と描画
+            spawnTimer++;
+            if (spawnTimer > Math.max(25, 50 - gameSpeed * 5)) {
+                spawnItem();
+                spawnTimer = 0;
+            }
+
+            for (let i = items.length - 1; i >= 0; i--) {
+                let item = items[i];
+                item.y += item.speed;
+
+                // 描画
+                ctx.fillStyle = item.color;
+                ctx.beginPath();
+                ctx.roundRect(item.x - item.w/2, item.y, item.w, item.h, 4);
+                ctx.fill();
+                ctx.fillStyle = "#fff";
+                ctx.font = "11px Arial";
+                ctx.textAlign = "center";
+                ctx.fillText(item.text, item.x, item.y + 16);
+
+                // 衝突判定：プレイヤー
+                let distX = Math.abs(item.x - playerX);
+                let distY = Math.abs((item.y + item.h/2) - playerY);
+                if (distX < (item.w/2 + playerRadius) && distY < (item.h/2 + playerRadius)) {
+                    if (item.type === "good") {
+                        score += 300;
+                        addEffect(playerX, playerY - 20, "手柄GET! +300", "#f1c40f");
+                    } else {
+                        stress += 25;
+                        addEffect(playerX, playerY - 20, "被弾! ストレス+25", "#ff7675");
+                        if (stress >= 100) {
+                            stress = 100;
+                            endGame("珍獣たちの身代わりにされ、キャパオーバーになりました。");
+                        }
+                    }
+                    scoreVal.innerText = score;
+                    stressVal.innerText = stress;
+                    items.splice(i, 1);
+                    continue;
+                }
+
+                // 衝突判定：珍獣（最下部エリアに到達）
+                if (item.y + item.h >= chinjuY) {
+                    let hitChinju = chinjuList.find(c => Math.abs(item.x - c.x) < (chinjuWidth/2 + item.w/2));
+                    
+                    if (hitChinju) {
+                        if (item.type === "bad") {
+                            score += 100;
+                            addEffect(hitChinju.x, chinjuY - 10, "ナイス転嫁! +100", "#2ecc71");
+                        } else {
+                            addEffect(hitChinju.x, chinjuY - 10, "手柄横取りされた!", "#95a5a6");
+                        }
+                    } else if (item.type === "bad") {
+                        // 誰も引き取らなかったトラブルは会社全体の損害（ペナルティなし、スルー）
+                    }
+                    scoreVal.innerText = score;
+                    items.splice(i, 1);
+                    continue;
+                }
+
+                // 画面外（完全に消えたら削除）
+                if (item.y > canvas.height) {
+                    items.splice(i, 1);
+                }
+            }
+
+            // 4. エフェクトの更新と描画
+            for (let i = effects.length - 1; i >= 0; i--) {
+                let fx = effects[i];
+                fx.y += fx.ySpeed;
+                fx.alpha -= 0.02;
+                if (fx.alpha <= 0) {
+                    effects.splice(i, 1);
+                    continue;
+                }
+                ctx.fillStyle = fx.color;
+                ctx.globalAlpha = fx.alpha;
+                ctx.font = "bold 13px Arial";
+                ctx.fillText(fx.text, fx.x, fx.y);
+                ctx.globalAlpha = 1.0; // リセット
+            }
+
+            requestAnimationFrame(gameLoop);
+        }
+
+        // ゲームオーバー処理
+        function endGame(msg) {
+            gameActive = false;
+            finalScore.innerText = score;
+            
+            let evaluation = "一般の観客レベル";
+            if (score >= 5000) evaluation = "伝説のチーフ・サファリレンジャー級（保身マスター）";
+            else if (score >= 3000) evaluation = "熟練の珍獣使い級";
+            else if (score >= 1000) evaluation = "安全なガラス越しの観客級";
+            
+            gameOverMsg.innerHTML = `${msg}<br><br><strong>あなたの称号：<br><span style="color:#2ecc71; font-size:18px;">${evaluation}</span></strong>`;
+            gameOverScreen.classList.remove('hidden');
+        }
+    </script>
+</body>
+</html>
